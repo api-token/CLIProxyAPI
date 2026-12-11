@@ -148,6 +148,10 @@ func ParseLevelSuffix(rawSuffix string) (level ThinkingLevel, ok bool) {
 		return LevelXHigh, true
 	case "max":
 		return LevelMax, true
+	case "ultra":
+		return LevelUltra, true
+	case "persistent":
+		return LevelPersistent, true
 	default:
 		return "", false
 	}

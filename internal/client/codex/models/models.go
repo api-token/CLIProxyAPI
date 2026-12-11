@@ -37,14 +37,15 @@ var (
 )
 
 var codexClientAllowedReasoningLevels = map[string]struct{}{
-	"none":    {},
-	"minimal": {},
-	"low":     {},
-	"medium":  {},
-	"high":    {},
-	"xhigh":   {},
-	"max":     {},
-	"ultra":   {},
+	"none":       {},
+	"minimal":    {},
+	"low":        {},
+	"medium":     {},
+	"high":       {},
+	"xhigh":      {},
+	"max":        {},
+	"ultra":      {},
+	"persistent": {},
 }
 
 var codexClientLegacyAllowedReasoningLevels = map[string]struct{}{
@@ -127,7 +128,7 @@ func buildCodexClientModelsWithToolCapabilities(models []map[string]any, provide
 			entry := cloneCodexClientModelMap(template)
 			entry["slug"] = id
 			if inherited := stringSliceValue(entry["input_modalities"]); len(inherited) > 0 {
-				filtered := filterCodexInputModalities(inherited)
+				filtered := filterCodexInputModalitiesForClient(inherited, clientVersion)
 				entry["input_modalities"] = filtered
 				if !hasImageModality(filtered) {
 					delete(entry, "supports_image_detail_original")
@@ -449,7 +450,7 @@ func applyCodexClientModelCapabilities(entry map[string]any, id, metadataID stri
 		hasModalitiesConstraint = true
 	}
 	if hasModalitiesConstraint {
-		codexModalities := filterCodexInputModalities(constrainedModalities)
+		codexModalities := filterCodexInputModalitiesForClient(constrainedModalities, clientVersion)
 		entry["input_modalities"] = codexModalities
 		if hasImageModality(codexModalities) {
 			entry["supports_image_detail_original"] = true
@@ -697,10 +698,10 @@ func applyCodexClientModelMetadata(entry map[string]any, id string, model map[st
 	} else {
 		entry["visibility"] = "list"
 		if inherited := stringSliceValue(entry["input_modalities"]); len(inherited) > 0 {
-			applyCodexClientInputModalitiesMetadata(entry, inherited)
+			applyCodexClientInputModalitiesMetadata(entry, inherited, clientVersion)
 		}
 		if info != nil {
-			applyCodexClientInputModalitiesMetadata(entry, info.SupportedInputModalities)
+			applyCodexClientInputModalitiesMetadata(entry, info.SupportedInputModalities, clientVersion)
 		}
 	}
 	applyCodexClientThinkingMetadata(entry, thinkingSupport, clientVersion)
@@ -785,11 +786,11 @@ func isCodexClientImageOrVideoModel(id string) bool {
 	}
 }
 
-func applyCodexClientInputModalitiesMetadata(entry map[string]any, modalities []string) {
+func applyCodexClientInputModalitiesMetadata(entry map[string]any, modalities []string, clientVersion string) {
 	if len(modalities) == 0 {
 		return
 	}
-	codexModalities := filterCodexInputModalities(modalities)
+	codexModalities := filterCodexInputModalitiesForClient(modalities, clientVersion)
 	if len(codexModalities) == 0 {
 		return
 	}
@@ -802,11 +803,16 @@ func applyCodexClientInputModalitiesMetadata(entry map[string]any, modalities []
 }
 
 func filterCodexInputModalities(modalities []string) []any {
+	return filterCodexInputModalitiesForClient(modalities, "")
+}
+
+func filterCodexInputModalitiesForClient(modalities []string, clientVersion string) []any {
 	if len(modalities) == 0 {
 		return []any{}
 	}
-	codexModalities := make([]any, 0, 2)
-	seen := make(map[string]struct{}, 2)
+	allowAudio := supportsAudioInputModality(clientVersion)
+	codexModalities := make([]any, 0, 3)
+	seen := make(map[string]struct{}, 3)
 	for _, raw := range modalities {
 		switch modality := strings.ToLower(strings.TrimSpace(raw)); modality {
 		case "text", "image":
@@ -815,9 +821,30 @@ func filterCodexInputModalities(modalities []string) []any {
 			}
 			seen[modality] = struct{}{}
 			codexModalities = append(codexModalities, modality)
+		case "audio":
+			if !allowAudio {
+				continue
+			}
+			if _, ok := seen[modality]; ok {
+				continue
+			}
+			seen[modality] = struct{}{}
+			codexModalities = append(codexModalities, modality)
 		}
 	}
 	return codexModalities
+}
+
+// supportsAudioInputModality reports whether the given clientVersion is known to
+// support the "audio" input modality (Codex CLI >= 0.177.0). Empty or unparseable
+// versions default to false so older clients do not fail catalog deserialization.
+func supportsAudioInputModality(clientVersion string) bool {
+	clientVersion = strings.TrimSpace(clientVersion)
+	if clientVersion == "" {
+		return false
+	}
+	cmp, ok := compareDottedVersions(clientVersion, "0.177.0")
+	return ok && cmp >= 0
 }
 
 func hasImageModality(modalities []any) bool {
@@ -912,6 +939,9 @@ func normalizeCodexClientReasoningLevel(rawLevel string, clientVersion string) s
 		}
 		return level
 	}
+	if level == "persistent" && !supportsPersistentReasoningLevel(clientVersion) {
+		return ""
+	}
 	if _, ok := codexClientAllowedReasoningLevels[level]; !ok {
 		return ""
 	}
@@ -927,6 +957,21 @@ func supportsExtendedReasoningLevels(clientVersion string) bool {
 		return true
 	}
 	cmp, ok := compareDottedVersions(clientVersion, "0.144.0")
+	if !ok {
+		return true
+	}
+	return cmp >= 0
+}
+
+// supportsPersistentReasoningLevel reports whether the given clientVersion supports
+// the "persistent" reasoning effort level, which requires Codex CLI >= 0.177.0.
+// If the version is empty or unparseable, it returns true to preserve modern features.
+func supportsPersistentReasoningLevel(clientVersion string) bool {
+	clientVersion = strings.TrimSpace(clientVersion)
+	if clientVersion == "" {
+		return true
+	}
+	cmp, ok := compareDottedVersions(clientVersion, "0.177.0")
 	if !ok {
 		return true
 	}
@@ -1001,6 +1046,10 @@ func codexClientReasoningDescription(level string) string {
 		return "Extra high reasoning depth for complex problems"
 	case "max":
 		return "Maximum available reasoning depth for complex problems"
+	case "ultra":
+		return "Maximum reasoning with automatic task delegation"
+	case "persistent":
+		return "Keep working on long-running tasks"
 	default:
 		return level
 	}
