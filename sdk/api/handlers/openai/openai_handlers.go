@@ -111,6 +111,25 @@ func (h *OpenAIAPIHandler) OpenAIModels(c *gin.Context) {
 	})
 }
 
+// CodexModels handles the /backend-api/codex/models endpoint.
+// It returns a Codex client catalog restricted to models backed by Codex providers.
+func (h *OpenAIAPIHandler) CodexModels(c *gin.Context) {
+	clientVersion := c.Query("client_version")
+	catalog := h.codexOnlyClientModelsResponse(clientVersion)
+	h.ApplyDecisionsModelCapabilities(c, catalog, nil)
+	body, errMarshal := codexmodels.MarshalCompact(catalog)
+	if errMarshal != nil {
+		c.JSON(http.StatusInternalServerError, handlers.ErrorResponse{
+			Error: handlers.ErrorDetail{
+				Message: fmt.Sprintf("Failed to encode model list: %v", errMarshal),
+				Type:    "server_error",
+			},
+		})
+		return
+	}
+	h.WriteModelListResponse(c, h.HandlerType(), body)
+}
+
 // ChatCompletions handles the /v1/chat/completions endpoint.
 // It determines whether the request is for a streaming or non-streaming response
 // and calls the appropriate handler based on the model provider.
