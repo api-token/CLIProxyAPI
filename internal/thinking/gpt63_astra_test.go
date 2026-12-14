@@ -42,3 +42,22 @@ func TestGPT63AstraPersistentAndUltraReasoning(t *testing.T) {
 		t.Fatal("expected gpt-6.3-astra to use responses_lite in embedded Codex client catalog")
 	}
 }
+
+func TestCodexPersistentWireEffort(t *testing.T) {
+	const baseline = `{"reasoning":{"effort":"disabled","summary":"auto","context":"all_turns"},"input":[{"role":"user","content":"hi"}]}`
+	const update = `{"reasoning":{"effort":"high"},"input":[{"type":"configuration_update","reasoning":{"effort":"disabled"}}]}`
+	for _, format := range []string{"openai-response", "codex"} {
+		for _, body := range []string{baseline, update} {
+			got, err := thinking.ApplyThinking([]byte(body), "gpt-6.3-astra", format, "codex", "codex")
+			if err != nil {
+				t.Fatalf("%s: persistent request rejected: %v", format, err)
+			}
+			if string(got) != body {
+				t.Fatalf("%s: changed persistent request to %s, want %s", format, got, body)
+			}
+			if _, err := thinking.ApplyThinking([]byte(body), "gpt-6.2-astra", format, "codex", "codex"); err == nil {
+				t.Fatalf("%s: accepted disabled on a model without persistent support", format)
+			}
+		}
+	}
+}
