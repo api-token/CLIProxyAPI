@@ -149,6 +149,12 @@ func ValidateConfig(config ThinkingConfig, modelInfo *registry.ModelInfo, fromFo
 	}
 
 	if len(support.Levels) > 0 && config.Mode == ModeLevel && !isLevelSupported(string(config.Level), support.Levels) {
+		// Codex sends the Persistent preset as "disabled" in both the initial
+		// Responses request and configuration updates. Preserve that wire value.
+		if !fromSuffix && isResponsesFormat(fromFormat) && toFormat == "codex" &&
+			config.Level == "disabled" && HasLevel(support.Levels, string(LevelPersistent)) {
+			return &config, nil
+		}
 		validLevels := normalizeLevels(support.Levels)
 		message := fmt.Sprintf("level %q not supported, valid levels: %s", strings.ToLower(string(config.Level)), strings.Join(validLevels, ", "))
 		return nil, NewThinkingError(ErrLevelNotSupported, message)
