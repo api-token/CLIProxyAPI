@@ -59,10 +59,6 @@ const (
 	LevelXHigh ThinkingLevel = "xhigh"
 	// LevelMax sets maximum thinking effort on models that support it.
 	LevelMax ThinkingLevel = "max"
-	// LevelUltra sets ultra thinking effort on models that support it.
-	LevelUltra ThinkingLevel = "ultra"
-	// LevelPersistent sets persistent long-running thinking effort on models that support it.
-	LevelPersistent ThinkingLevel = "persistent"
 )
 
 // ThinkingConfig represents a unified thinking configuration.
